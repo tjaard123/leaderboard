@@ -9,5 +9,6 @@
     { "id": "tier-d", "label": "D", "color": "#3db4ff", "items": [] }
   ],
   "pool": [],
+  "watch": [],
   "skipped": []
 }

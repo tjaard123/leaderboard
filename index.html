@@ -13,7 +13,7 @@
     <input id="title" class="title" aria-label="Tier list title" spellcheck="false" autocomplete="off">
     <span id="status" class="status" role="status"></span>
     <div class="actions">
-      <button id="btn-swipe" class="primary" title="Rate well-known film series one by one">Swipe <span id="swipe-count" class="count"></span></button>
+      <button id="btn-rate" class="primary" title="Rate well-known film series one at a time">Quick rate <span id="rate-count" class="count"></span></button>
       <button id="btn-save" title="Commit the list to GitHub (Ctrl+S)">Save</button>
       <button id="btn-load" title="Replace this list with the copy on GitHub">Load</button>
       <details class="menu">
@@ -22,7 +22,7 @@
           <button id="btn-settings">GitHub settings…</button>
           <button id="btn-export">Export JSON</button>
           <button id="btn-import">Import JSON…</button>
-          <button id="btn-unskip">Put “haven’t seen” back in the deck</button>
+          <button id="btn-unskip">Put “not interested” back in the deck</button>
           <button id="btn-new">New empty list</button>
           <button id="btn-discard">Discard local changes</button>
         </div>
@@ -33,13 +33,17 @@
   <main>
     <section class="reel" aria-label="Tiers">
       <div id="tiers" class="tiers"></div>
+      <div class="tier watch-row">
+        <div class="tier-label watch-label" title="Want to watch"><span>👀</span><small>Want to watch</small><small id="watch-count" class="muted"></small></div>
+        <div id="watch" class="items" data-zone="watch"></div>
+      </div>
     </section>
     <button id="btn-add-tier" class="ghost add-tier">+ tier</button>
 
     <section class="shelf" aria-label="Add and unranked">
       <form id="add-form" class="search" autocomplete="off">
         <span class="search-icon" aria-hidden="true">⌕</span>
-        <input id="search" placeholder="Add a movie or series, e.g. Star Wars" aria-label="Add a movie or series">
+        <input id="search" placeholder="Add a series or movie, e.g. Star Wars" aria-label="Add a movie or series">
         <button type="submit" class="primary">Add</button>
       </form>
       <div id="search-panel" class="search-panel" hidden>
@@ -55,35 +59,41 @@
         <span id="pool-count" class="muted"></span>
       </div>
       <div id="pool" class="items pool" data-zone="pool"></div>
-      <p class="hint">Drag posters into tiers · click one to edit · paste an image to add it</p>
+      <p class="hint">Drag posters into tiers or “want to watch” · click one to edit · paste an image to add it</p>
     </section>
   </main>
 
-  <dialog id="dlg-swipe" class="swipe" aria-label="Swipe to rate">
-    <div class="swipe-top">
-      <span id="swipe-progress" class="muted"></span>
-      <button id="swipe-close" class="icon" aria-label="Close">✕</button>
+  <dialog id="dlg-rate" class="rate" aria-label="Quick rate">
+    <div class="rate-top">
+      <span id="rate-progress" class="muted"></span>
+      <span id="rate-last" class="rate-last" role="status"></span>
+      <button id="rate-close" class="icon" aria-label="Close">✕</button>
     </div>
-    <div id="deck" class="deck"></div>
-    <div id="swipe-done" class="swipe-done" hidden>
+    <div id="rate-body" class="rate-body">
+      <div id="rate-card" class="rate-card"></div>
+      <div class="rate-actions">
+        <section>
+          <h4>Seen it? Rate it</h4>
+          <div id="rate-tiers" class="rate-tiers"></div>
+        </section>
+        <section>
+          <h4>Not seen it?</h4>
+          <div class="rate-row">
+            <button data-act="watch" class="big watch">👀 Want to watch <kbd>W</kbd></button>
+            <button data-act="pass" class="big">Not interested <kbd>N</kbd></button>
+          </div>
+        </section>
+        <div class="rate-row minor">
+          <button id="rate-undo" data-act="undo" class="ghost">↺ Undo <kbd>⌫</kbd></button>
+          <button data-act="skip" class="ghost">Skip for now <kbd>Space</kbd></button>
+        </div>
+      </div>
+    </div>
+    <div id="rate-done" class="rate-done" hidden>
       <div class="done-emoji">🍿</div>
       <h3>That’s the whole deck</h3>
-      <p id="swipe-done-text" class="muted"></p>
-      <button id="swipe-done-close" class="primary">Back to the list</button>
-    </div>
-    <div class="swipe-controls" id="swipe-controls">
-      <div class="swipe-buttons">
-        <button data-act="undo" class="round small undo" title="Undo (Backspace)" aria-label="Undo">↺</button>
-        <button data-act="nope" class="round nope" title="Nope: bottom tier (←)" aria-label="Nope">✕</button>
-        <button data-act="super" class="round super" title="Super like: top tier (↑)" aria-label="Super like">★</button>
-        <button data-act="like" class="round like" title="Like: second tier (→)" aria-label="Like">♥</button>
-        <button data-act="unseen" class="round small unseen" title="Haven’t seen it (↓)" aria-label="Haven’t seen it">🙈</button>
-      </div>
-      <div class="swipe-tiers">
-        <span class="muted">or straight to</span>
-        <div id="swipe-tiers" class="chips"></div>
-      </div>
-      <p class="swipe-help muted">← nope · → like · ↑ super like · ↓ haven’t seen</p>
+      <p id="rate-done-text" class="muted"></p>
+      <button id="rate-done-close" class="primary">Back to the list</button>
     </div>
   </dialog>
 

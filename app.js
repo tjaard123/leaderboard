@@ -19,7 +19,7 @@ const uid = () => Math.random().toString(36).slice(2, 10);
 let list;
 let remote = { sha: null, json: null };
 let message = null; // transient status: { text, kind }
-let catalog = [];   // well-known film series for the swipe deck
+let catalog = [];   // well-known film series for quick rate
 
 // ---------------------------------------------------------------- model
 
@@ -29,6 +29,7 @@ function emptyList() {
     title: 'Movie tiers',
     tiers: ['S', 'A', 'B', 'C', 'D'].map((label, i) => ({ id: uid(), label, color: COLORS[i], items: [] })),
     pool: [],
+    watch: [],
     skipped: [],
   };
 }
@@ -54,20 +55,26 @@ function normalize(data) {
       items: Array.isArray(t?.items) ? t.items.map(item) : [],
     })),
     pool: Array.isArray(data.pool) ? data.pool.map(item) : [],
+    watch: Array.isArray(data.watch) ? data.watch.map(item) : [],
     skipped: Array.isArray(data.skipped) ? [...new Set(data.skipped.map(String))] : [],
   };
 }
 
+// "The Lord of the Rings" and "lord of the rings" are the same series.
+const titleKey = (text) => norm(text).replace(/^(the|a|an) /, '');
+
 const serialize = (l) => JSON.stringify(l, null, 2) + '\n';
 const isDirty = () => serialize(list) !== remote.json;
-const allItems = () => [...list.pool, ...list.tiers.flatMap((t) => t.items)];
+const allItems = () => [...list.pool, ...list.watch, ...list.tiers.flatMap((t) => t.items)];
 
 function zoneItems(zone) {
-  return zone === 'pool' ? list.pool : list.tiers.find((t) => t.id === zone).items;
+  if (zone === 'pool') return list.pool;
+  if (zone === 'watch') return list.watch;
+  return list.tiers.find((t) => t.id === zone).items;
 }
 
 function findItem(id) {
-  for (const arr of [list.pool, ...list.tiers.map((t) => t.items)]) {
+  for (const arr of [list.pool, list.watch, ...list.tiers.map((t) => t.items)]) {
     const index = arr.findIndex((it) => it.id === id);
     if (index >= 0) return { arr, index, item: arr[index] };
   }
@@ -357,10 +364,12 @@ function render() {
   if (document.activeElement !== $('title')) $('title').value = list.title;
   document.title = list.title || 'Movie tiers';
   $('tiers').replaceChildren(...list.tiers.map(renderTier));
+  $('watch').replaceChildren(...list.watch.map(renderItem));
+  $('watch-count').textContent = list.watch.length ? String(list.watch.length) : '';
   $('pool').replaceChildren(...list.pool.map(renderItem));
   $('pool-count').textContent = list.pool.length ? String(list.pool.length) : '';
   const left = catalog.length ? deckCandidates().length : 0;
-  $('swipe-count').textContent = left ? String(left) : '';
+  $('rate-count').textContent = left ? String(left) : '';
   renderStatus();
 }
 
@@ -639,13 +648,10 @@ document.addEventListener('paste', async (e) => {
   }
 });
 
-// ---------------------------------------------------------------- swipe deck
+// ---------------------------------------------------------------- quick rate
+// One well-known series at a time, with a button for each answer.
 
-const swipe = { deck: [], history: [], busy: false, rated: 0 };
-const THRESHOLD = 90;
-
-// "The Lord of the Rings" and "lord of the rings" are the same series.
-const titleKey = (text) => norm(text).replace(/^(the|a|an) /, '');
+const rate = { deck: [], history: [], rated: 0 };
 
 function inList(entry, items) {
   const name = titleKey(entry.title);
@@ -666,205 +672,132 @@ function shuffle(arr) {
   return arr;
 }
 
-function openSwipe() {
+function openRate() {
   if (!catalog.length) { showError(new Error('The movie deck has not loaded yet.')); return; }
-  swipe.deck = shuffle(deckCandidates());
-  swipe.history = [];
-  swipe.rated = 0;
-  swipe.busy = false;
-  renderSwipeTiers();
-  renderDeck();
-  $('dlg-swipe').showModal();
+  rate.deck = shuffle(deckCandidates());
+  rate.history = [];
+  rate.rated = 0;
+  $('rate-last').textContent = '';
+  renderRateTiers();
+  renderRate();
+  $('dlg-rate').showModal();
 }
 
-function targetTier(act) {
-  if (act.startsWith('tier:')) return list.tiers.find((t) => t.id === act.slice(5));
-  if (act === 'super') return list.tiers[0];
-  if (act === 'like') return list.tiers[1] ?? list.tiers[0];
-  if (act === 'nope') return list.tiers.at(-1);
-  return null;
-}
-
-function renderSwipeTiers() {
-  $('swipe-tiers').replaceChildren(...list.tiers.map((t, i) => {
+function renderRateTiers() {
+  $('rate-tiers').replaceChildren(...list.tiers.map((t, i) => {
     const b = document.createElement('button');
-    b.className = 'chip';
-    b.textContent = t.label || '?';
-    b.title = `Put it in ${t.label} (${i + 1})`;
+    b.className = 'tier-btn';
+    b.dataset.act = `tier:${t.id}`;
+    b.title = `Put it in ${t.label}`;
     b.style.setProperty('--c', t.color);
-    b.addEventListener('click', () => fly(`tier:${t.id}`));
+    b.append(Object.assign(document.createElement('span'), { textContent: t.label || '?' }));
+    if (i < 9) b.append(Object.assign(document.createElement('kbd'), { textContent: String(i + 1) }));
     return b;
   }));
 }
 
-function renderDeck() {
-  const [top, next] = swipe.deck;
-  const cards = [];
-  if (next) cards.push(makeCard(next, false));
-  if (top) cards.push(makeCard(top, true));
-  $('deck').replaceChildren(...cards);
-  $('deck').hidden = !top;
-  $('swipe-controls').hidden = !top;
-  $('swipe-done').hidden = !!top;
-  if (!top) {
+function renderRate() {
+  const entry = rate.deck[0];
+  $('rate-body').hidden = !entry;
+  $('rate-done').hidden = !!entry;
+  $('rate-progress').textContent = entry ? `${rate.deck.length} to go` : '';
+  $('rate-undo').disabled = !rate.history.length;
+  if (!entry) {
     const skipped = list.skipped.length;
-    $('swipe-done-text').textContent = `You rated ${swipe.rated} this time.`
-      + (skipped ? ` ${skipped} marked “haven’t seen” are out of the deck; put them back from the ••• menu.` : '');
+    $('rate-done-text').textContent = `You rated ${rate.rated} this time.`
+      + (skipped ? ` ${skipped} marked “not interested” are out of the deck; put them back from the ••• menu.` : '');
+    return;
   }
-  $('swipe-progress').textContent = top ? `${swipe.deck.length} to go` : '';
-  document.querySelector('.round.undo').disabled = !swipe.history.length;
-  for (const e of swipe.deck.slice(2, 5)) new Image().src = posterUrl(e.image, 600);
-}
-
-function makeCard(entry, isTop) {
-  const card = document.createElement('div');
-  card.className = isTop ? 'card' : 'card next';
+  const card = $('rate-card');
+  card.replaceChildren();
   if (entry.image) {
     const img = document.createElement('img');
-    img.src = posterUrl(entry.image, 600);
+    img.src = posterUrl(entry.image, 500);
     img.alt = '';
-    img.draggable = false;
     card.append(img);
-  } else {
-    card.append(Object.assign(document.createElement('div'), { className: 'no-art', textContent: entry.title }));
   }
   const info = document.createElement('div');
-  info.className = 'card-info';
-  const h = document.createElement('h3');
-  h.textContent = entry.title;
-  const p = document.createElement('p');
-  p.textContent = norm(entry.film) === norm(entry.title) ? String(entry.year) : `${entry.film} · ${entry.year}`;
-  info.append(h, p);
+  info.className = 'rate-info';
+  info.append(
+    Object.assign(document.createElement('h3'), { textContent: entry.title }),
+    Object.assign(document.createElement('p'), {
+      textContent: norm(entry.film) === norm(entry.title) ? String(entry.year) : `${entry.film} · ${entry.year}`,
+    }),
+  );
   card.append(info);
-  for (const [cls, text] of [['like', 'Like'], ['nope', 'Nope'], ['super', 'Super'], ['unseen', 'Haven’t seen']]) {
-    card.append(Object.assign(document.createElement('span'), { className: `stamp ${cls}`, textContent: text }));
-  }
-  if (isTop) attachCardDrag(card);
-  return card;
+  card.classList.remove('enter');
+  void card.offsetWidth; // restart the entry animation
+  card.classList.add('enter');
+  for (const e of rate.deck.slice(1, 4)) new Image().src = posterUrl(e.image, 500);
 }
 
-function decide(dx, dy) {
-  if (Math.abs(dx) >= Math.abs(dy)) return dx > THRESHOLD ? 'like' : dx < -THRESHOLD ? 'nope' : null;
-  return dy < -THRESHOLD ? 'super' : dy > THRESHOLD ? 'unseen' : null;
-}
-
-function poseCard(card, dx, dy) {
-  card.style.transform = `translate(${dx}px, ${dy}px) rotate(${dx / 16}deg)`;
-  const horizontal = Math.abs(dx) >= Math.abs(dy);
-  const o = (v) => String(Math.min(1, Math.max(0, v / THRESHOLD)));
-  card.style.setProperty('--like-o', horizontal ? o(dx) : '0');
-  card.style.setProperty('--nope-o', horizontal ? o(-dx) : '0');
-  card.style.setProperty('--super-o', horizontal ? '0' : o(-dy));
-  card.style.setProperty('--unseen-o', horizontal ? '0' : o(dy));
-}
-
-function attachCardDrag(card) {
-  let start = null;
-  card.addEventListener('pointerdown', (e) => {
-    if (swipe.busy || e.button !== 0) return;
-    start = { x: e.clientX, y: e.clientY };
-    card.setPointerCapture(e.pointerId);
-    card.classList.remove('returning');
-    card.classList.add('grabbing');
-  });
-  card.addEventListener('pointermove', (e) => {
-    if (start) poseCard(card, e.clientX - start.x, e.clientY - start.y);
-  });
-  const release = (e, cancelled) => {
-    if (!start) return;
-    const dx = e.clientX - start.x;
-    const dy = e.clientY - start.y;
-    start = null;
-    card.classList.remove('grabbing');
-    const act = cancelled ? null : decide(dx, dy);
-    if (act) {
-      fly(act, dx, dy);
-    } else {
-      card.classList.add('returning');
-      poseCard(card, 0, 0);
-    }
-  };
-  card.addEventListener('pointerup', (e) => release(e, false));
-  card.addEventListener('pointercancel', (e) => release(e, true));
-}
-
-function fly(act, dx = 0, dy = 0) {
-  const card = $('deck').querySelector('.card:not(.next)');
-  if (!card || swipe.busy) return;
-  swipe.busy = true;
-  const far = Math.max(innerWidth, innerHeight);
-  const [x, y] = {
-    like: [far, dy],
-    nope: [-far, dy],
-    super: [dx, -far],
-    unseen: [dx, far],
-  }[act] ?? [dx, -far];
-  if (!dx && !dy) poseCard(card, 0, 0);
-  if (['like', 'nope', 'super', 'unseen'].includes(act)) card.style.setProperty(`--${act}-o`, '1');
-  // Force the current pose to apply before the transition starts.
-  void card.offsetWidth;
-  card.classList.add('flying');
-  card.style.transform = `translate(${x}px, ${y}px) rotate(${x / 16}deg)`;
-  const next = $('deck').querySelector('.card.next');
-  if (next) { next.style.transform = 'none'; next.style.filter = 'none'; }
-  setTimeout(() => { swipe.busy = false; applySwipe(act); }, 300);
-}
-
-function applySwipe(act) {
-  const entry = swipe.deck.shift();
+function answer(act) {
+  if (act === 'undo') { undoRate(); return; }
+  const entry = rate.deck.shift();
   if (!entry) return;
-  if (act === 'unseen') {
+  let note;
+  if (act === 'skip') {
+    rate.deck.push(entry);
+    rate.history.push({ entry, act });
+    note = `${entry.title}: skipped for now`;
+  } else if (act === 'pass') {
     if (!list.skipped.includes(entry.id)) list.skipped.push(entry.id);
-    swipe.history.push({ entry, act });
+    rate.history.push({ entry, act });
+    note = `${entry.title}: not interested`;
   } else {
     const item = { id: uid(), text: entry.title, image: entry.image, imdb: entry.imdb, ref: entry.id };
-    const tier = targetTier(act);
-    (tier ? tier.items : list.pool).push(item);
-    swipe.history.push({ entry, act, itemId: item.id });
-    swipe.rated++;
+    const tier = act.startsWith('tier:') ? list.tiers.find((t) => t.id === act.slice(5)) : null;
+    (act === 'watch' ? list.watch : tier ? tier.items : list.pool).push(item);
+    rate.history.push({ entry, act, itemId: item.id });
+    if (tier) rate.rated++;
+    note = `${entry.title} → ${act === 'watch' ? 'want to watch' : tier?.label ?? 'unranked'}`;
   }
+  $('rate-last').textContent = note;
   commit();
-  renderDeck();
+  renderRate();
 }
 
-function undoSwipe() {
-  if (swipe.busy) return;
-  const last = swipe.history.pop();
+function undoRate() {
+  const last = rate.history.pop();
   if (!last) return;
-  if (last.act === 'unseen') {
+  if (last.act === 'skip') {
+    rate.deck.pop();
+  } else if (last.act === 'pass') {
     list.skipped = list.skipped.filter((id) => id !== last.entry.id);
   } else {
     const found = findItem(last.itemId);
     if (found) found.arr.splice(found.index, 1);
-    swipe.rated--;
+    if (last.act.startsWith('tier:')) rate.rated--;
   }
-  swipe.deck.unshift(last.entry);
+  rate.deck.unshift(last.entry);
+  $('rate-last').textContent = `Undid ${last.entry.title}`;
   commit();
-  renderDeck();
+  renderRate();
 }
 
-document.querySelector('.swipe-buttons').addEventListener('click', (e) => {
+$('dlg-rate').addEventListener('click', (e) => {
   const act = e.target.closest('[data-act]')?.dataset.act;
-  if (act === 'undo') undoSwipe();
-  else if (act) fly(act);
+  if (act) answer(act);
 });
 
-$('dlg-swipe').addEventListener('keydown', (e) => {
-  const keys = { ArrowRight: 'like', ArrowLeft: 'nope', ArrowUp: 'super', ArrowDown: 'unseen' };
-  if (keys[e.key]) {
+$('dlg-rate').addEventListener('keydown', (e) => {
+  if (e.ctrlKey || e.metaKey || e.altKey || !rate.deck.length) return;
+  const key = e.key.toLowerCase();
+  let act = null;
+  if (/^[1-9]$/.test(key) && list.tiers[Number(key) - 1]) act = `tier:${list.tiers[Number(key) - 1].id}`;
+  else if (key === 'w') act = 'watch';
+  else if (key === 'n') act = 'pass';
+  else if (key === ' ' || key === 'arrowright') act = 'skip';
+  else if (key === 'backspace' || key === 'z') act = 'undo';
+  if (act) {
     e.preventDefault();
-    fly(keys[e.key]);
-  } else if (e.key === 'Backspace' || e.key === 'z') {
-    e.preventDefault();
-    undoSwipe();
-  } else if (/^[1-9]$/.test(e.key) && list.tiers[Number(e.key) - 1]) {
-    fly(`tier:${list.tiers[Number(e.key) - 1].id}`);
+    answer(act);
   }
 });
 
-$('swipe-close').addEventListener('click', () => $('dlg-swipe').close());
-$('swipe-done-close').addEventListener('click', () => $('dlg-swipe').close());
-$('btn-swipe').addEventListener('click', openSwipe);
+$('rate-close').addEventListener('click', () => $('dlg-rate').close());
+$('rate-done-close').addEventListener('click', () => $('dlg-rate').close());
+$('btn-rate').addEventListener('click', openRate);
 
 // ---------------------------------------------------------------- dialogs
 
@@ -1063,7 +996,7 @@ $('import-file').addEventListener('change', async (e) => {
 
 $('btn-unskip').addEventListener('click', () => {
   closeMenu();
-  if (!list.skipped.length) { message = { text: 'Nothing is marked “haven’t seen”', kind: 'ok' }; renderStatus(); return; }
+  if (!list.skipped.length) { message = { text: 'Nothing is marked “not interested”', kind: 'ok' }; renderStatus(); return; }
   list.skipped = [];
   commit();
 });
@@ -1118,7 +1051,7 @@ async function init() {
   try {
     const res = await fetch(CATALOG_FILE);
     if (res.ok) catalog = await res.json();
-  } catch { /* swipe mode reports it */ }
+  } catch { /* quick rate reports it */ }
   render();
 }
 

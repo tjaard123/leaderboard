@@ -7,19 +7,22 @@ JavaScript. It runs on GitHub Pages and saves the list by committing
 - **Add a series** by typing its name, e.g. "Star Wars". The page looks up
   posters on IMDb and shows a row to pick from; Enter takes the first. Series
   from the built-in deck come first, with a hand-picked poster.
-- **Swipe** through about 130 well-known film series, one card at a time:
+- **Quick rate** shows about 130 well-known film series one at a time, each
+  with plain buttons:
 
-  | Gesture | Key | Button | Goes to |
-  |---|---|---|---|
-  | swipe up | ↑ | ★ super like | top tier |
-  | swipe right | → | ♥ like | second tier |
-  | swipe left | ← | ✕ nope | bottom tier |
-  | swipe down | ↓ | 🙈 haven't seen | out of the deck |
-  | | 1–9 | tier chips | that tier |
-  | | Backspace | ↺ | undo |
+  | Button | Key | Result |
+  |---|---|---|
+  | a tier (S, A, B, …) | 1–9 | rated into that tier |
+  | 👀 Want to watch | W | into the "want to watch" row |
+  | Not interested | N | out of the deck |
+  | Skip for now | Space | to the back of the deck |
+  | ↺ Undo | Backspace | takes back the last answer |
 
-  Series already on your list are left out of the deck. "Haven't seen" ones are
-  remembered (they're saved with the list); put them back from the ••• menu.
+  Series already on your list are left out of the deck. "Not interested" ones
+  are remembered (they're saved with the list); put them back from the •••
+  menu.
+- **Want to watch** is the striped row at the bottom of the tier list. Drag
+  posters in and out of it like any tier.
 - **Drag** posters between tiers, with a mouse or on a touch screen. Click a
   poster to rename it or pick another poster; click a tier letter to rename,
   recolour, move or delete the tier.
@@ -75,7 +78,8 @@ token. That's why the token should be limited to this repository.
 
 ## Posters and IMDb
 
-IMDb has no public API. The page uses the JSONP endpoint behind IMDb's own
+IMDb has no public API, and the simpler options (Wikipedia, iTunes) don't
+give reliable posters, so the page uses the JSONP endpoint behind IMDb's own
 search box ([`imdb.js`](imdb.js)), the only one a browser may call from another
 site. Its script runs in a sandboxed iframe with no origin, so it can't read the
 page or the token. The endpoint only takes two search words, so the page sends
@@ -83,7 +87,7 @@ the two most telling ones and ranks the results against everything you typed.
 
 Lists store IMDb's poster URLs, not the images.
 
-## The swipe deck
+## The quick-rate deck
 
 The deck is [`movies.json`](movies.json), built by
 [`scripts/build-catalog.py`](scripts/build-catalog.py). Each series is listed
@@ -107,11 +111,12 @@ python3 scripts/build-catalog.py
                   "ref": "star-wars", "image": "https://m.media-amazon.com/…" }] }
   ],
   "pool": [],
+  "watch": [],
   "skipped": ["the-incredibles"]
 }
 ```
 
-`pool` holds the items not yet ranked, and `skipped` the deck series marked
-"haven't seen". On an item, `image` (a URL or a `data:` URL), `imdb` and `ref`
+`pool` holds the items not yet ranked, `watch` the "want to watch" row, and
+`skipped` the deck series marked "not interested". On an item, `image` (a URL or a `data:` URL), `imdb` and `ref`
 (the deck id) are optional. **••• → Export JSON / Import JSON…** read and write
 the same format.
