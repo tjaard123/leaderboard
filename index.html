@@ -2,8 +2,10 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Tier List</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0c0a10">
+  <title>Movie tiers</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎬</text></svg>">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -11,14 +13,16 @@
     <input id="title" class="title" aria-label="Tier list title" spellcheck="false" autocomplete="off">
     <span id="status" class="status" role="status"></span>
     <div class="actions">
-      <button id="btn-save" class="primary" title="Commit the list to GitHub (Ctrl+S)">Save to GitHub</button>
-      <button id="btn-load" title="Replace this list with the copy on GitHub">Load from GitHub</button>
+      <button id="btn-swipe" class="primary" title="Rate well-known film series one by one">Swipe <span id="swipe-count" class="count"></span></button>
+      <button id="btn-save" title="Commit the list to GitHub (Ctrl+S)">Save</button>
+      <button id="btn-load" title="Replace this list with the copy on GitHub">Load</button>
       <details class="menu">
-        <summary>More</summary>
+        <summary aria-label="More">•••</summary>
         <div class="menu-body">
           <button id="btn-settings">GitHub settings…</button>
           <button id="btn-export">Export JSON</button>
           <button id="btn-import">Import JSON…</button>
+          <button id="btn-unskip">Put “haven’t seen” back in the deck</button>
           <button id="btn-new">New empty list</button>
           <button id="btn-discard">Discard local changes</button>
         </div>
@@ -27,28 +31,75 @@
   </header>
 
   <main>
-    <section id="tiers" class="tiers" aria-label="Tiers"></section>
-    <button id="btn-add-tier" class="ghost">+ Add tier</button>
+    <section class="reel" aria-label="Tiers">
+      <div id="tiers" class="tiers"></div>
+    </section>
+    <button id="btn-add-tier" class="ghost add-tier">+ tier</button>
 
-    <section class="pool-wrap" aria-label="Unranked items">
-      <form id="add-item" class="add-item">
-        <input id="new-text" placeholder="Add an item…" autocomplete="off">
-        <input id="new-image" type="url" placeholder="Image URL (optional)" autocomplete="off">
-        <label class="file-btn" id="new-file-label">Image file<input id="new-file" type="file" accept="image/*" hidden></label>
+    <section class="shelf" aria-label="Add and unranked">
+      <form id="add-form" class="search" autocomplete="off">
+        <span class="search-icon" aria-hidden="true">⌕</span>
+        <input id="search" placeholder="Add a movie or series, e.g. Star Wars" aria-label="Add a movie or series">
         <button type="submit" class="primary">Add</button>
       </form>
+      <div id="search-panel" class="search-panel" hidden>
+        <div class="search-head">
+          <span>Poster for <b id="search-name"></b></span>
+          <span id="search-state" class="muted"></span>
+        </div>
+        <div id="search-posters" class="posters"></div>
+      </div>
+
+      <div class="shelf-head">
+        <h2>Unranked</h2>
+        <span id="pool-count" class="muted"></span>
+      </div>
       <div id="pool" class="items pool" data-zone="pool"></div>
-      <p class="hint">Drag items into tiers. Click an item or a tier label to edit it. You can also paste an image here.</p>
+      <p class="hint">Drag posters into tiers · click one to edit · paste an image to add it</p>
     </section>
   </main>
 
-  <dialog id="dlg-item">
+  <dialog id="dlg-swipe" class="swipe" aria-label="Swipe to rate">
+    <div class="swipe-top">
+      <span id="swipe-progress" class="muted"></span>
+      <button id="swipe-close" class="icon" aria-label="Close">✕</button>
+    </div>
+    <div id="deck" class="deck"></div>
+    <div id="swipe-done" class="swipe-done" hidden>
+      <div class="done-emoji">🍿</div>
+      <h3>That’s the whole deck</h3>
+      <p id="swipe-done-text" class="muted"></p>
+      <button id="swipe-done-close" class="primary">Back to the list</button>
+    </div>
+    <div class="swipe-controls" id="swipe-controls">
+      <div class="swipe-buttons">
+        <button data-act="undo" class="round small undo" title="Undo (Backspace)" aria-label="Undo">↺</button>
+        <button data-act="nope" class="round nope" title="Nope: bottom tier (←)" aria-label="Nope">✕</button>
+        <button data-act="super" class="round super" title="Super like: top tier (↑)" aria-label="Super like">★</button>
+        <button data-act="like" class="round like" title="Like: second tier (→)" aria-label="Like">♥</button>
+        <button data-act="unseen" class="round small unseen" title="Haven’t seen it (↓)" aria-label="Haven’t seen it">🙈</button>
+      </div>
+      <div class="swipe-tiers">
+        <span class="muted">or straight to</span>
+        <div id="swipe-tiers" class="chips"></div>
+      </div>
+      <p class="swipe-help muted">← nope · → like · ↑ super like · ↓ haven’t seen</p>
+    </div>
+  </dialog>
+
+  <dialog id="dlg-item" class="wide">
     <form method="dialog">
-      <h2>Edit item</h2>
-      <label>Text <input name="text" autocomplete="off"></label>
-      <label>Image URL <input name="image" type="url" autocomplete="off"></label>
-      <label class="file-btn">Choose image file…<input name="file" type="file" accept="image/*" hidden></label>
-      <img class="preview" alt="">
+      <h2>Edit</h2>
+      <label>Name <input name="text" autocomplete="off"></label>
+      <div class="field">
+        <span class="field-label">Poster <span id="item-state" class="muted"></span></span>
+        <div id="item-posters" class="posters"></div>
+      </div>
+      <details class="custom">
+        <summary>Use another image</summary>
+        <label>Image URL <input name="image" type="url" autocomplete="off"></label>
+        <label class="file-btn">Choose image file…<input name="file" type="file" accept="image/*" hidden></label>
+      </details>
       <div class="dlg-actions final">
         <button value="save" class="primary">Save</button>
         <button value="cancel" formnovalidate>Cancel</button>
@@ -70,7 +121,7 @@
       <div class="dlg-actions wrap">
         <button value="up">Move up</button>
         <button value="down">Move down</button>
-        <button value="clear">Send items to pool</button>
+        <button value="clear">Send items to unranked</button>
         <button value="delete" class="danger">Delete tier</button>
       </div>
     </form>

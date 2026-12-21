@@ -1,13 +1,15 @@
-// Tier list: a static page that keeps its list in the browser and saves it to
-// GitHub by committing a JSON file through the REST API.
+// Movie tiers: a static page that keeps a tier list in the browser and saves it
+// to GitHub by committing a JSON file through the REST API.
+
+import { norm, posterUrl, searchImdb } from './imdb.js';
 
 const DRAFT_KEY = 'tierlist:draft';
 const SETTINGS_KEY = 'tierlist:github';
 const TOKEN_KEY = 'tierlist:token';
 const PUBLISHED_FILE = 'tierlist.json';
+const CATALOG_FILE = 'movies.json';
 const DEFAULT_PATH = 'tierlist.json';
-const COLORS = ['#ff7f7f', '#ffbf7f', '#ffdf7f', '#ffff7f', '#bfff7f',
-  '#7fff7f', '#7fffff', '#7fbfff', '#7f7fff', '#ff7fff'];
+const COLORS = ['#ff3d81', '#ff8a3d', '#ffd23d', '#2fe39a', '#3db4ff', '#a66bff', '#ff5cf0', '#7dfcff'];
 
 const $ = (id) => document.getElementById(id);
 const uid = () => Math.random().toString(36).slice(2, 10);
@@ -17,15 +19,17 @@ const uid = () => Math.random().toString(36).slice(2, 10);
 let list;
 let remote = { sha: null, json: null };
 let message = null; // transient status: { text, kind }
+let catalog = [];   // well-known film series for the swipe deck
 
 // ---------------------------------------------------------------- model
 
 function emptyList() {
   return {
     version: 1,
-    title: 'My tier list',
+    title: 'Movie tiers',
     tiers: ['S', 'A', 'B', 'C', 'D'].map((label, i) => ({ id: uid(), label, color: COLORS[i], items: [] })),
     pool: [],
+    skipped: [],
   };
 }
 
@@ -36,11 +40,13 @@ function normalize(data) {
   const item = (it) => {
     const out = { id: String(it?.id || uid()), text: String(it?.text ?? '') };
     if (it?.image) out.image = String(it.image);
+    if (/^tt\d+$/.test(it?.imdb)) out.imdb = it.imdb;
+    if (it?.ref) out.ref = String(it.ref);
     return out;
   };
   return {
     version: 1,
-    title: String(data.title ?? 'Tier list'),
+    title: String(data.title ?? 'Movie tiers'),
     tiers: data.tiers.map((t, i) => ({
       id: String(t?.id || uid()),
       label: String(t?.label ?? ''),
@@ -48,11 +54,13 @@ function normalize(data) {
       items: Array.isArray(t?.items) ? t.items.map(item) : [],
     })),
     pool: Array.isArray(data.pool) ? data.pool.map(item) : [],
+    skipped: Array.isArray(data.skipped) ? [...new Set(data.skipped.map(String))] : [],
   };
 }
 
 const serialize = (l) => JSON.stringify(l, null, 2) + '\n';
 const isDirty = () => serialize(list) !== remote.json;
+const allItems = () => [...list.pool, ...list.tiers.flatMap((t) => t.items)];
 
 function zoneItems(zone) {
   return zone === 'pool' ? list.pool : list.tiers.find((t) => t.id === zone).items;
@@ -71,6 +79,14 @@ function moveItem(id, zone, index) {
   if (!found) return;
   found.arr.splice(found.index, 1);
   zoneItems(zone).splice(index, 0, found.item);
+}
+
+// "lord of the rings" → "Lord of the Rings"; leaves deliberate casing alone.
+function smartTitle(text) {
+  const t = text.trim().replace(/\s+/g, ' ');
+  if (t !== t.toLowerCase()) return t;
+  const small = new Set(['a', 'an', 'and', 'at', 'by', 'for', 'in', 'of', 'on', 'or', 'the', 'to', 'vs']);
+  return t.split(' ').map((w, i) => (i > 0 && small.has(w) ? w : w.charAt(0).toUpperCase() + w.slice(1))).join(' ');
 }
 
 // ---------------------------------------------------------------- local storage
@@ -140,11 +156,13 @@ function fromBase64(b64) {
   return new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0)));
 }
 
+const repoUrl = (cfg) => `https://api.github.com/repos/${encodeURIComponent(cfg.owner)}/${encodeURIComponent(cfg.repo)}`;
+
 async function github(cfg, method, { body, accept, query } = {}) {
   const path = cfg.path.split('/').filter(Boolean).map(encodeURIComponent).join('/');
-  const url = new URL(`https://api.github.com/repos/${encodeURIComponent(cfg.owner)}/${encodeURIComponent(cfg.repo)}/contents/${path}`);
+  const url = new URL(`${repoUrl(cfg)}/contents/${path}`);
   if (query) for (const [k, v] of Object.entries(query)) if (v) url.searchParams.set(k, v);
-  const res = await fetch(url, {
+  return fetch(url, {
     method,
     cache: 'no-store',
     headers: {
@@ -155,7 +173,6 @@ async function github(cfg, method, { body, accept, query } = {}) {
     },
     body: body ? JSON.stringify(body) : undefined,
   });
-  return res;
 }
 
 async function githubError(res, cfg) {
@@ -176,7 +193,7 @@ async function fetchRemote(cfg) {
   const res = await github(cfg, 'GET', { query: { ref: cfg.branch } });
   if (res.status === 404) {
     // Distinguish "no file yet" from "no repo / no access".
-    const repo = await fetch(`https://api.github.com/repos/${encodeURIComponent(cfg.owner)}/${encodeURIComponent(cfg.repo)}`, {
+    const repo = await fetch(repoUrl(cfg), {
       headers: { Authorization: `Bearer ${cfg.token}`, Accept: 'application/vnd.github+json' },
     });
     if (repo.ok) return null;
@@ -284,9 +301,10 @@ async function busy(text, task) {
 
 // ---------------------------------------------------------------- rendering
 
-function textColor(hex) {
-  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
-  return (r * 299 + g * 587 + b * 114) / 1000 > 140 ? '#111' : '#fff';
+function hue(text) {
+  let h = 0;
+  for (const ch of text) h = (h * 31 + ch.codePointAt(0)) % 360;
+  return h;
 }
 
 function renderItem(item) {
@@ -295,20 +313,21 @@ function renderItem(item) {
   el.dataset.id = item.id;
   el.title = item.text;
   el.tabIndex = 0;
+  el.style.setProperty('--h', hue(item.text || item.id));
   if (item.image) {
     el.classList.add('has-image');
     const img = document.createElement('img');
-    img.src = item.image;
+    img.src = posterUrl(item.image, 120);
     img.alt = item.text;
     img.draggable = false;
+    img.decoding = 'async';
+    img.onerror = () => { img.remove(); el.classList.add('broken'); };
     el.append(img);
   }
-  if (item.text) {
-    const caption = document.createElement('span');
-    caption.className = 'caption';
-    caption.textContent = item.text;
-    el.append(caption);
-  }
+  const caption = document.createElement('span');
+  caption.className = 'caption';
+  caption.textContent = item.text;
+  el.append(caption);
   return el;
 }
 
@@ -316,13 +335,13 @@ function renderTier(tier) {
   const row = document.createElement('div');
   row.className = 'tier';
   row.dataset.tierId = tier.id;
+  row.style.setProperty('--c', tier.color);
 
   const label = document.createElement('button');
   label.className = 'tier-label';
+  if (tier.label.length > 2) label.classList.add('long');
   label.textContent = tier.label;
   label.title = 'Edit tier';
-  label.style.background = tier.color;
-  label.style.color = textColor(tier.color);
   label.addEventListener('click', () => openTier(tier.id));
 
   const items = document.createElement('div');
@@ -336,9 +355,12 @@ function renderTier(tier) {
 
 function render() {
   if (document.activeElement !== $('title')) $('title').value = list.title;
-  document.title = list.title ? `${list.title} · Tier List` : 'Tier List';
+  document.title = list.title || 'Movie tiers';
   $('tiers').replaceChildren(...list.tiers.map(renderTier));
   $('pool').replaceChildren(...list.pool.map(renderItem));
+  $('pool-count').textContent = list.pool.length ? String(list.pool.length) : '';
+  const left = catalog.length ? deckCandidates().length : 0;
+  $('swipe-count').textContent = left ? String(left) : '';
   renderStatus();
 }
 
@@ -357,6 +379,11 @@ function renderStatus() {
     el.textContent = 'In sync with GitHub';
     el.className = 'status ok';
   }
+}
+
+function showError(err) {
+  message = { text: err.message || String(err), kind: 'error' };
+  renderStatus();
 }
 
 // ---------------------------------------------------------------- drag and drop
@@ -420,9 +447,6 @@ document.addEventListener('pointerup', () => {
 });
 
 document.addEventListener('pointercancel', cancelDrag);
-document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && drag) cancelDrag();
-});
 
 function cancelDrag() {
   if (!drag) return;
@@ -449,7 +473,7 @@ function insertionPoint(zone, x, y) {
 // ---------------------------------------------------------------- images
 
 // Shrinks an image file to a small data URL so it can live inside the JSON file.
-function imageToDataUrl(file, max = 160) {
+function imageToDataUrl(file, max = 240) {
   return new Promise((resolve, reject) => {
     const url = URL.createObjectURL(file);
     const img = new Image();
@@ -470,42 +494,136 @@ function imageToDataUrl(file, max = 160) {
   });
 }
 
-function showError(err) {
-  message = { text: err.message || String(err), kind: 'error' };
-  renderStatus();
+// ---------------------------------------------------------------- poster search
+
+// Catalog series whose name matches what was typed.
+function seriesMatches(query) {
+  const q = titleKey(query);
+  if (q.length < 3) return [];
+  return catalog.filter((c) => titleKey(c.title).includes(q) || q.includes(titleKey(c.title))).slice(0, 3);
+}
+
+// Poster choices for a name: matching series from the catalog, then IMDb results.
+async function posterOptions(query) {
+  const series = seriesMatches(query).map((c) => ({
+    name: c.title, image: c.image, imdb: c.imdb, ref: c.id, label: c.title, sub: 'Series', series: true,
+  }));
+  let results = [];
+  let error = null;
+  try {
+    results = await searchImdb(query);
+  } catch (err) {
+    error = err;
+  }
+  const seen = new Set(series.map((s) => s.imdb));
+  const films = results.filter((r) => !seen.has(r.imdb)).slice(0, 12).map((r) => ({
+    name: smartTitle(query), image: r.image, imdb: r.imdb, label: r.title,
+    sub: [r.year, r.kind === 'feature' ? '' : r.kind].filter(Boolean).join(' · '),
+  }));
+  return { options: [...series, ...films], error };
+}
+
+function posterButton(opt, selected) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'poster-opt';
+  if (opt.series) b.classList.add('series');
+  if (selected) b.classList.add('selected');
+  b.title = [opt.label, opt.sub].filter(Boolean).join(' · ');
+  const art = document.createElement('span');
+  art.className = 'art';
+  if (opt.image) {
+    const img = document.createElement('img');
+    img.src = posterUrl(opt.image, 160);
+    img.alt = '';
+    img.loading = 'lazy';
+    art.append(img);
+  } else {
+    art.textContent = 'No poster';
+  }
+  const cap = document.createElement('span');
+  cap.className = 'cap';
+  cap.textContent = opt.label;
+  const sub = document.createElement('span');
+  sub.className = 'sub';
+  sub.textContent = opt.sub ?? '';
+  b.append(art, cap, sub);
+  return b;
+}
+
+function skeletons(n = 6) {
+  return Array.from({ length: n }, () => Object.assign(document.createElement('span'), { className: 'skeleton' }));
 }
 
 // ---------------------------------------------------------------- add item
 
-let pendingImage = '';
+const search = { seq: 0, timer: null, pending: null, options: [], query: '' };
 
-$('new-file').addEventListener('change', async (e) => {
-  const file = e.target.files[0];
-  e.target.value = '';
-  if (!file) return;
-  try {
-    pendingImage = await imageToDataUrl(file);
-    $('new-file-label').classList.add('has-file');
-    $('new-file-label').firstChild.textContent = '✓ Image';
-    $('new-image').value = '';
-  } catch (err) {
-    showError(err);
-  }
+function hideSearch() {
+  clearTimeout(search.timer);
+  search.seq++;
+  search.pending = null;
+  search.options = [];
+  search.query = '';
+  $('search-panel').hidden = true;
+}
+
+function runSearch() {
+  clearTimeout(search.timer);
+  const query = $('search').value.trim();
+  if (!query) { hideSearch(); return Promise.resolve(); }
+  if (query === search.query && search.pending) return search.pending;
+  const seq = ++search.seq;
+  search.query = query;
+  $('search-panel').hidden = false;
+  $('search-name').textContent = smartTitle(query);
+  $('search-state').textContent = 'Searching IMDb…';
+  $('search-posters').replaceChildren(...skeletons());
+  search.pending = posterOptions(query).then(({ options, error }) => {
+    if (seq !== search.seq) return;
+    search.options = options;
+    $('search-state').textContent = error
+      ? `${error.message} You can still add it without a poster.`
+      : options.length ? 'Pick one · Enter takes the first · Esc cancels' : 'No posters found.';
+    const none = { name: smartTitle(query), label: 'Add without a poster' };
+    $('search-posters').replaceChildren(...[...options, none].map((opt, i) => {
+      const b = posterButton(opt, i === 0);
+      b.addEventListener('click', () => addItem(opt));
+      return b;
+    }));
+  });
+  return search.pending;
+}
+
+function addItem(opt) {
+  const item = { id: uid(), text: opt.name };
+  if (opt.image) item.image = opt.image;
+  if (opt.imdb) item.imdb = opt.imdb;
+  if (opt.ref) item.ref = opt.ref;
+  list.pool.push(item);
+  $('search').value = '';
+  hideSearch();
+  commit();
+  $('search').focus();
+}
+
+$('search').addEventListener('input', () => {
+  clearTimeout(search.timer);
+  if (!$('search').value.trim()) { hideSearch(); return; }
+  search.timer = setTimeout(runSearch, 300);
 });
 
-$('add-item').addEventListener('submit', (e) => {
+$('search').addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') { $('search').value = ''; hideSearch(); }
+});
+
+$('add-form').addEventListener('submit', async (e) => {
   e.preventDefault();
-  const text = $('new-text').value.trim();
-  const image = pendingImage || $('new-image').value.trim();
-  if (!text && !image) return;
-  list.pool.push({ id: uid(), text, ...(image ? { image } : {}) });
-  $('new-text').value = '';
-  $('new-image').value = '';
-  pendingImage = '';
-  $('new-file-label').classList.remove('has-file');
-  $('new-file-label').firstChild.textContent = 'Image file';
-  commit();
-  $('new-text').focus();
+  const query = $('search').value.trim();
+  if (!query) return;
+  await runSearch();
+  if ($('search').value.trim() !== query) return;
+  addItem(search.options[0] ?? { name: smartTitle(query) });
 });
 
 document.addEventListener('paste', async (e) => {
@@ -520,6 +638,233 @@ document.addEventListener('paste', async (e) => {
     showError(err);
   }
 });
+
+// ---------------------------------------------------------------- swipe deck
+
+const swipe = { deck: [], history: [], busy: false, rated: 0 };
+const THRESHOLD = 90;
+
+// "The Lord of the Rings" and "lord of the rings" are the same series.
+const titleKey = (text) => norm(text).replace(/^(the|a|an) /, '');
+
+function inList(entry, items) {
+  const name = titleKey(entry.title);
+  return items.some((it) => it.ref === entry.id || it.imdb === entry.imdb || titleKey(it.text) === name);
+}
+
+function deckCandidates() {
+  const skipped = new Set(list.skipped);
+  const items = allItems();
+  return catalog.filter((e) => !skipped.has(e.id) && !inList(e, items));
+}
+
+function shuffle(arr) {
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
+function openSwipe() {
+  if (!catalog.length) { showError(new Error('The movie deck has not loaded yet.')); return; }
+  swipe.deck = shuffle(deckCandidates());
+  swipe.history = [];
+  swipe.rated = 0;
+  swipe.busy = false;
+  renderSwipeTiers();
+  renderDeck();
+  $('dlg-swipe').showModal();
+}
+
+function targetTier(act) {
+  if (act.startsWith('tier:')) return list.tiers.find((t) => t.id === act.slice(5));
+  if (act === 'super') return list.tiers[0];
+  if (act === 'like') return list.tiers[1] ?? list.tiers[0];
+  if (act === 'nope') return list.tiers.at(-1);
+  return null;
+}
+
+function renderSwipeTiers() {
+  $('swipe-tiers').replaceChildren(...list.tiers.map((t, i) => {
+    const b = document.createElement('button');
+    b.className = 'chip';
+    b.textContent = t.label || '?';
+    b.title = `Put it in ${t.label} (${i + 1})`;
+    b.style.setProperty('--c', t.color);
+    b.addEventListener('click', () => fly(`tier:${t.id}`));
+    return b;
+  }));
+}
+
+function renderDeck() {
+  const [top, next] = swipe.deck;
+  const cards = [];
+  if (next) cards.push(makeCard(next, false));
+  if (top) cards.push(makeCard(top, true));
+  $('deck').replaceChildren(...cards);
+  $('deck').hidden = !top;
+  $('swipe-controls').hidden = !top;
+  $('swipe-done').hidden = !!top;
+  if (!top) {
+    const skipped = list.skipped.length;
+    $('swipe-done-text').textContent = `You rated ${swipe.rated} this time.`
+      + (skipped ? ` ${skipped} marked “haven’t seen” are out of the deck; put them back from the ••• menu.` : '');
+  }
+  $('swipe-progress').textContent = top ? `${swipe.deck.length} to go` : '';
+  document.querySelector('.round.undo').disabled = !swipe.history.length;
+  for (const e of swipe.deck.slice(2, 5)) new Image().src = posterUrl(e.image, 600);
+}
+
+function makeCard(entry, isTop) {
+  const card = document.createElement('div');
+  card.className = isTop ? 'card' : 'card next';
+  if (entry.image) {
+    const img = document.createElement('img');
+    img.src = posterUrl(entry.image, 600);
+    img.alt = '';
+    img.draggable = false;
+    card.append(img);
+  } else {
+    card.append(Object.assign(document.createElement('div'), { className: 'no-art', textContent: entry.title }));
+  }
+  const info = document.createElement('div');
+  info.className = 'card-info';
+  const h = document.createElement('h3');
+  h.textContent = entry.title;
+  const p = document.createElement('p');
+  p.textContent = norm(entry.film) === norm(entry.title) ? String(entry.year) : `${entry.film} · ${entry.year}`;
+  info.append(h, p);
+  card.append(info);
+  for (const [cls, text] of [['like', 'Like'], ['nope', 'Nope'], ['super', 'Super'], ['unseen', 'Haven’t seen']]) {
+    card.append(Object.assign(document.createElement('span'), { className: `stamp ${cls}`, textContent: text }));
+  }
+  if (isTop) attachCardDrag(card);
+  return card;
+}
+
+function decide(dx, dy) {
+  if (Math.abs(dx) >= Math.abs(dy)) return dx > THRESHOLD ? 'like' : dx < -THRESHOLD ? 'nope' : null;
+  return dy < -THRESHOLD ? 'super' : dy > THRESHOLD ? 'unseen' : null;
+}
+
+function poseCard(card, dx, dy) {
+  card.style.transform = `translate(${dx}px, ${dy}px) rotate(${dx / 16}deg)`;
+  const horizontal = Math.abs(dx) >= Math.abs(dy);
+  const o = (v) => String(Math.min(1, Math.max(0, v / THRESHOLD)));
+  card.style.setProperty('--like-o', horizontal ? o(dx) : '0');
+  card.style.setProperty('--nope-o', horizontal ? o(-dx) : '0');
+  card.style.setProperty('--super-o', horizontal ? '0' : o(-dy));
+  card.style.setProperty('--unseen-o', horizontal ? '0' : o(dy));
+}
+
+function attachCardDrag(card) {
+  let start = null;
+  card.addEventListener('pointerdown', (e) => {
+    if (swipe.busy || e.button !== 0) return;
+    start = { x: e.clientX, y: e.clientY };
+    card.setPointerCapture(e.pointerId);
+    card.classList.remove('returning');
+    card.classList.add('grabbing');
+  });
+  card.addEventListener('pointermove', (e) => {
+    if (start) poseCard(card, e.clientX - start.x, e.clientY - start.y);
+  });
+  const release = (e, cancelled) => {
+    if (!start) return;
+    const dx = e.clientX - start.x;
+    const dy = e.clientY - start.y;
+    start = null;
+    card.classList.remove('grabbing');
+    const act = cancelled ? null : decide(dx, dy);
+    if (act) {
+      fly(act, dx, dy);
+    } else {
+      card.classList.add('returning');
+      poseCard(card, 0, 0);
+    }
+  };
+  card.addEventListener('pointerup', (e) => release(e, false));
+  card.addEventListener('pointercancel', (e) => release(e, true));
+}
+
+function fly(act, dx = 0, dy = 0) {
+  const card = $('deck').querySelector('.card:not(.next)');
+  if (!card || swipe.busy) return;
+  swipe.busy = true;
+  const far = Math.max(innerWidth, innerHeight);
+  const [x, y] = {
+    like: [far, dy],
+    nope: [-far, dy],
+    super: [dx, -far],
+    unseen: [dx, far],
+  }[act] ?? [dx, -far];
+  if (!dx && !dy) poseCard(card, 0, 0);
+  if (['like', 'nope', 'super', 'unseen'].includes(act)) card.style.setProperty(`--${act}-o`, '1');
+  // Force the current pose to apply before the transition starts.
+  void card.offsetWidth;
+  card.classList.add('flying');
+  card.style.transform = `translate(${x}px, ${y}px) rotate(${x / 16}deg)`;
+  const next = $('deck').querySelector('.card.next');
+  if (next) { next.style.transform = 'none'; next.style.filter = 'none'; }
+  setTimeout(() => { swipe.busy = false; applySwipe(act); }, 300);
+}
+
+function applySwipe(act) {
+  const entry = swipe.deck.shift();
+  if (!entry) return;
+  if (act === 'unseen') {
+    if (!list.skipped.includes(entry.id)) list.skipped.push(entry.id);
+    swipe.history.push({ entry, act });
+  } else {
+    const item = { id: uid(), text: entry.title, image: entry.image, imdb: entry.imdb, ref: entry.id };
+    const tier = targetTier(act);
+    (tier ? tier.items : list.pool).push(item);
+    swipe.history.push({ entry, act, itemId: item.id });
+    swipe.rated++;
+  }
+  commit();
+  renderDeck();
+}
+
+function undoSwipe() {
+  if (swipe.busy) return;
+  const last = swipe.history.pop();
+  if (!last) return;
+  if (last.act === 'unseen') {
+    list.skipped = list.skipped.filter((id) => id !== last.entry.id);
+  } else {
+    const found = findItem(last.itemId);
+    if (found) found.arr.splice(found.index, 1);
+    swipe.rated--;
+  }
+  swipe.deck.unshift(last.entry);
+  commit();
+  renderDeck();
+}
+
+document.querySelector('.swipe-buttons').addEventListener('click', (e) => {
+  const act = e.target.closest('[data-act]')?.dataset.act;
+  if (act === 'undo') undoSwipe();
+  else if (act) fly(act);
+});
+
+$('dlg-swipe').addEventListener('keydown', (e) => {
+  const keys = { ArrowRight: 'like', ArrowLeft: 'nope', ArrowUp: 'super', ArrowDown: 'unseen' };
+  if (keys[e.key]) {
+    e.preventDefault();
+    fly(keys[e.key]);
+  } else if (e.key === 'Backspace' || e.key === 'z') {
+    e.preventDefault();
+    undoSwipe();
+  } else if (/^[1-9]$/.test(e.key) && list.tiers[Number(e.key) - 1]) {
+    fly(`tier:${list.tiers[Number(e.key) - 1].id}`);
+  }
+});
+
+$('swipe-close').addEventListener('click', () => $('dlg-swipe').close());
+$('swipe-done-close').addEventListener('click', () => $('dlg-swipe').close());
+$('btn-swipe').addEventListener('click', openSwipe);
 
 // ---------------------------------------------------------------- dialogs
 
@@ -536,42 +881,77 @@ function openItem(id) {
   const found = findItem(id);
   if (!found) return;
   const dialog = $('dlg-item');
-  const preview = dialog.querySelector('.preview');
-  let image = found.item.image ?? '';
-  const showPreview = () => { preview.src = image; };
-  const onUrl = (e) => { image = e.target.value.trim(); showPreview(); };
+  const form = dialog.querySelector('form');
+  const grid = $('item-posters');
+  let choice = { image: found.item.image ?? '', imdb: found.item.imdb ?? '' };
+  let results = [];
+  let seq = 0;
+  let timer;
+
+  const original = found.item.image ?? '';
+  const draw = () => {
+    const current = original ? [{ image: original, imdb: found.item.imdb, label: 'Current' }] : [];
+    const known = [...current, ...results.filter((r) => r.image !== original)];
+    const custom = choice.image && !known.some((o) => o.image === choice.image)
+      ? [{ image: choice.image, label: 'Your image' }] : [];
+    const options = [...custom, ...known, { label: 'No poster' }];
+    grid.replaceChildren(...options.map((opt) => {
+      const b = posterButton(opt, (opt.image ?? '') === choice.image);
+      b.addEventListener('click', () => { choice = { image: opt.image ?? '', imdb: opt.imdb ?? '' }; draw(); });
+      return b;
+    }));
+  };
+  const lookUp = async () => {
+    const name = form.elements.text.value.trim();
+    const mine = ++seq;
+    if (!name) { results = []; $('item-state').textContent = ''; draw(); return; }
+    $('item-state').textContent = 'searching IMDb…';
+    const { options, error } = await posterOptions(name);
+    if (mine !== seq) return;
+    results = options;
+    $('item-state').textContent = error ? error.message : options.length ? '' : 'nothing found';
+    draw();
+  };
+  const onName = () => { clearTimeout(timer); timer = setTimeout(lookUp, 400); };
+  const onUrl = (e) => {
+    const url = e.target.value.trim();
+    if (url) { choice = { image: url, imdb: '' }; draw(); }
+  };
   const onFile = async (e) => {
     const file = e.target.files[0];
     if (!file) return;
     try {
-      image = await imageToDataUrl(file);
-      dialog.querySelector('[name=image]').value = '';
-      showPreview();
+      choice = { image: await imageToDataUrl(file), imdb: '' };
+      draw();
     } catch (err) {
       alert(err.message);
     }
   };
-  const urlInput = dialog.querySelector('[name=image]');
-  const fileInput = dialog.querySelector('[name=file]');
-  urlInput.addEventListener('input', onUrl);
-  fileInput.addEventListener('change', onFile);
+  form.elements.text.addEventListener('input', onName);
+  form.elements.image.addEventListener('input', onUrl);
+  form.elements.file.addEventListener('change', onFile);
 
   openDialog(dialog, (f) => {
     f.text.value = found.item.text;
-    f.image.value = image.startsWith('data:') ? '' : image;
-    showPreview();
+    draw();
+    lookUp();
   }, (action, f) => {
-    urlInput.removeEventListener('input', onUrl);
-    fileInput.removeEventListener('change', onFile);
+    clearTimeout(timer);
+    seq++;
+    f.text.removeEventListener('input', onName);
+    f.image.removeEventListener('input', onUrl);
+    f.file.removeEventListener('change', onFile);
     const current = findItem(id);
     if (!current) return;
     if (action === 'delete') {
       current.arr.splice(current.index, 1);
     } else if (action === 'save') {
       const text = f.text.value.trim();
-      if (!text && !image) return;
-      current.item.text = text;
-      if (image) current.item.image = image; else delete current.item.image;
+      if (!text && !choice.image) return;
+      const item = current.item;
+      item.text = text;
+      if (choice.image) item.image = choice.image; else delete item.image;
+      if (choice.imdb) item.imdb = choice.imdb; else delete item.imdb;
     } else {
       return;
     }
@@ -602,7 +982,7 @@ function openTier(id) {
         list.pool.push(...tier.items.splice(0));
         break;
       case 'delete':
-        if (tier.items.length && !confirm(`Delete tier "${tier.label}"? Its items go back to the pool.`)) return;
+        if (tier.items.length && !confirm(`Delete tier "${tier.label}"? Its items go back to unranked.`)) return;
         list.pool.push(...tier.items);
         list.tiers.splice(i, 1);
         break;
@@ -637,7 +1017,7 @@ function openSettings() {
 
 $('title').addEventListener('input', (e) => {
   list.title = e.target.value;
-  document.title = list.title ? `${list.title} · Tier List` : 'Tier List';
+  document.title = list.title || 'Movie tiers';
   message = null;
   saveDraft();
   renderStatus();
@@ -681,6 +1061,13 @@ $('import-file').addEventListener('change', async (e) => {
   }
 });
 
+$('btn-unskip').addEventListener('click', () => {
+  closeMenu();
+  if (!list.skipped.length) { message = { text: 'Nothing is marked “haven’t seen”', kind: 'ok' }; renderStatus(); return; }
+  list.skipped = [];
+  commit();
+});
+
 $('btn-new').addEventListener('click', () => {
   closeMenu();
   if (!confirm('Start a new empty list? Saving it will replace the list on GitHub.')) return;
@@ -705,6 +1092,8 @@ document.addEventListener('keydown', (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key === 's') {
     e.preventDefault();
     saveToGitHub();
+  } else if (e.key === 'Escape' && drag) {
+    cancelDrag();
   } else if (e.key === 'Enter' && e.target.classList?.contains('item')) {
     openItem(e.target.dataset.id);
   }
@@ -725,6 +1114,11 @@ async function init() {
       list = emptyList();
     }
   }
+  render();
+  try {
+    const res = await fetch(CATALOG_FILE);
+    if (res.ok) catalog = await res.json();
+  } catch { /* swipe mode reports it */ }
   render();
 }
 

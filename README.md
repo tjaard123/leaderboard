@@ -1,16 +1,30 @@
-# Tier list
+# Movie tiers
 
-A small tier list app with no build step: plain HTML, CSS and JavaScript. It
-runs on GitHub Pages and saves the list by committing
+A tier list for film series, with no build step: plain HTML, CSS and
+JavaScript. It runs on GitHub Pages and saves the list by committing
 [`tierlist.json`](tierlist.json) to this repository.
 
-- Drag items between tiers, with a mouse or on a touch screen.
-- Click an item to rename it, give it an image, or delete it.
-- Click a tier label to rename it, recolour it, move it, or delete it.
-- Add items as text, an image URL, or an image file. You can also paste an
-  image onto the page. Images are shrunk to 160px and stored inside the JSON.
-- Every change is kept in the browser at once. **Save to GitHub** commits the
-  list; **Load from GitHub** fetches the latest copy.
+- **Add a series** by typing its name, e.g. "Star Wars". The page looks up
+  posters on IMDb and shows a row to pick from; Enter takes the first. Series
+  from the built-in deck come first, with a hand-picked poster.
+- **Swipe** through about 130 well-known film series, one card at a time:
+
+  | Gesture | Key | Button | Goes to |
+  |---|---|---|---|
+  | swipe up | ↑ | ★ super like | top tier |
+  | swipe right | → | ♥ like | second tier |
+  | swipe left | ← | ✕ nope | bottom tier |
+  | swipe down | ↓ | 🙈 haven't seen | out of the deck |
+  | | 1–9 | tier chips | that tier |
+  | | Backspace | ↺ | undo |
+
+  Series already on your list are left out of the deck. "Haven't seen" ones are
+  remembered (they're saved with the list); put them back from the ••• menu.
+- **Drag** posters between tiers, with a mouse or on a touch screen. Click a
+  poster to rename it or pick another poster; click a tier letter to rename,
+  recolour, move or delete the tier.
+- Every change is kept in the browser at once. **Save** commits the list to
+  GitHub; **Load** fetches the latest copy.
 
 ## Run it locally
 
@@ -27,7 +41,7 @@ publishes the site whenever `main` changes.
 
 1. In the repository on GitHub, open **Settings → Pages** and set **Source** to
    **GitHub Actions**.
-2. Merge to `main`, or run the workflow by hand from the **Actions** tab.
+2. Re-run the workflow from the **Actions** tab (or push to `main`).
 3. The site appears at `https://<owner>.github.io/<repo>/`.
 
 GitHub Pages is free for a public repository; a private one needs a paid plan.
@@ -41,12 +55,11 @@ The page commits through the GitHub REST API, so it needs a token:
 1. Create a
    [fine-grained personal access token](https://github.com/settings/personal-access-tokens/new).
    Limit it to this one repository and give it **Contents: Read and write**.
-2. On the page, open **More → GitHub settings…** and fill in the owner,
-   repository, branch (leave empty for the default branch), file path
-   (`tierlist.json`) and token. On a `github.io` address, the owner
-   and repository are filled in for you.
+2. On the page, open **••• → GitHub settings…** and fill in the token. On a
+   `github.io` address, the owner, repository and file path are filled in for
+   you.
 
-Each save is a commit to that file. That commit also triggers the Pages
+Each save is a commit to `tierlist.json`. That commit also triggers the Pages
 workflow, so the published site shows the new list a minute or so later.
 
 If the file on GitHub changed since you last loaded or saved, for example
@@ -60,20 +73,45 @@ token on this device**. All of your Pages sites share one origin
 (`<owner>.github.io`), so another of your Pages sites could read a remembered
 token. That's why the token should be limited to this repository.
 
+## Posters and IMDb
+
+IMDb has no public API. The page uses the JSONP endpoint behind IMDb's own
+search box ([`imdb.js`](imdb.js)), the only one a browser may call from another
+site. Its script runs in a sandboxed iframe with no origin, so it can't read the
+page or the token. The endpoint only takes two search words, so the page sends
+the two most telling ones and ranks the results against everything you typed.
+
+Lists store IMDb's poster URLs, not the images.
+
+## The swipe deck
+
+The deck is [`movies.json`](movies.json), built by
+[`scripts/build-catalog.py`](scripts/build-catalog.py). Each series is listed
+with the film whose poster represents it; the script finds that film on IMDb
+and records its id and poster. To change the deck, edit the list in the script
+and run it again:
+
+```sh
+python3 scripts/build-catalog.py
+```
+
 ## The file format
 
 ```json
 {
   "version": 1,
-  "title": "Programming languages",
+  "title": "Movie tiers",
   "tiers": [
-    { "id": "tier-s", "label": "S", "color": "#ff7f7f",
-      "items": [{ "id": "haskell", "text": "Haskell" }] }
+    { "id": "tier-s", "label": "S", "color": "#ff3d81",
+      "items": [{ "id": "k3j2h1", "text": "Star Wars", "imdb": "tt0076759",
+                  "ref": "star-wars", "image": "https://m.media-amazon.com/…" }] }
   ],
-  "pool": [{ "id": "elm", "text": "Elm", "image": "https://…" }]
+  "pool": [],
+  "skipped": ["the-incredibles"]
 }
 ```
 
-`pool` holds the items not yet ranked. `image` is optional and may be a URL or
-a `data:` URL. **More → Export JSON / Import JSON…** read and write the same
-format.
+`pool` holds the items not yet ranked, and `skipped` the deck series marked
+"haven't seen". On an item, `image` (a URL or a `data:` URL), `imdb` and `ref`
+(the deck id) are optional. **••• → Export JSON / Import JSON…** read and write
+the same format.

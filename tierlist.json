@@ -1,95 +1,13 @@
 {
   "version": 1,
-  "title": "Programming languages",
+  "title": "Movie tiers",
   "tiers": [
-    {
-      "id": "tier-s",
-      "label": "S",
-      "color": "#ff7f7f",
-      "items": [
-        {
-          "id": "haskell",
-          "text": "Haskell"
-        },
-        {
-          "id": "rust",
-          "text": "Rust"
-        }
-      ]
-    },
-    {
-      "id": "tier-a",
-      "label": "A",
-      "color": "#ffbf7f",
-      "items": [
-        {
-          "id": "f",
-          "text": "F#"
-        },
-        {
-          "id": "typescript",
-          "text": "TypeScript"
-        }
-      ]
-    },
-    {
-      "id": "tier-b",
-      "label": "B",
-      "color": "#ffdf7f",
-      "items": [
-        {
-          "id": "c",
-          "text": "C#"
-        },
-        {
-          "id": "python",
-          "text": "Python"
-        },
-        {
-          "id": "go",
-          "text": "Go"
-        }
-      ]
-    },
-    {
-      "id": "tier-c",
-      "label": "C",
-      "color": "#ffff7f",
-      "items": [
-        {
-          "id": "java",
-          "text": "Java"
-        }
-      ]
-    },
-    {
-      "id": "tier-d",
-      "label": "D",
-      "color": "#bfff7f",
-      "items": [
-        {
-          "id": "php",
-          "text": "PHP"
-        }
-      ]
-    }
+    { "id": "tier-s", "label": "S", "color": "#ff3d81", "items": [] },
+    { "id": "tier-a", "label": "A", "color": "#ff8a3d", "items": [] },
+    { "id": "tier-b", "label": "B", "color": "#ffd23d", "items": [] },
+    { "id": "tier-c", "label": "C", "color": "#2fe39a", "items": [] },
+    { "id": "tier-d", "label": "D", "color": "#3db4ff", "items": [] }
   ],
-  "pool": [
-    {
-      "id": "cobol",
-      "text": "COBOL"
-    },
-    {
-      "id": "elm",
-      "text": "Elm"
-    },
-    {
-      "id": "ocaml",
-      "text": "OCaml"
-    },
-    {
-      "id": "kotlin",
-      "text": "Kotlin"
-    }
-  ]
+  "pool": [],
+  "skipped": []
 }
