@@ -1,0 +1,95 @@
+{
+  "version": 1,
+  "title": "Programming languages",
+  "tiers": [
+    {
+      "id": "tier-s",
+      "label": "S",
+      "color": "#ff7f7f",
+      "items": [
+        {
+          "id": "haskell",
+          "text": "Haskell"
+        },
+        {
+          "id": "rust",
+          "text": "Rust"
+        }
+      ]
+    },
+    {
+      "id": "tier-a",
+      "label": "A",
+      "color": "#ffbf7f",
+      "items": [
+        {
+          "id": "f",
+          "text": "F#"
+        },
+        {
+          "id": "typescript",
+          "text": "TypeScript"
+        }
+      ]
+    },
+    {
+      "id": "tier-b",
+      "label": "B",
+      "color": "#ffdf7f",
+      "items": [
+        {
+          "id": "c",
+          "text": "C#"
+        },
+        {
+          "id": "python",
+          "text": "Python"
+        },
+        {
+          "id": "go",
+          "text": "Go"
+        }
+      ]
+    },
+    {
+      "id": "tier-c",
+      "label": "C",
+      "color": "#ffff7f",
+      "items": [
+        {
+          "id": "java",
+          "text": "Java"
+        }
+      ]
+    },
+    {
+      "id": "tier-d",
+      "label": "D",
+      "color": "#bfff7f",
+      "items": [
+        {
+          "id": "php",
+          "text": "PHP"
+        }
+      ]
+    }
+  ],
+  "pool": [
+    {
+      "id": "cobol",
+      "text": "COBOL"
+    },
+    {
+      "id": "elm",
+      "text": "Elm"
+    },
+    {
+      "id": "ocaml",
+      "text": "OCaml"
+    },
+    {
+      "id": "kotlin",
+      "text": "Kotlin"
+    }
+  ]
+}
