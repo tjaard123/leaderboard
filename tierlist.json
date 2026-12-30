@@ -2,11 +2,86 @@
   "version": 1,
   "title": "Movie tiers",
   "tiers": [
-    { "id": "tier-s", "label": "S", "color": "#ff3d81", "items": [] },
-    { "id": "tier-a", "label": "A", "color": "#ff8a3d", "items": [] },
-    { "id": "tier-b", "label": "B", "color": "#ffd23d", "items": [] },
-    { "id": "tier-c", "label": "C", "color": "#2fe39a", "items": [] },
-    { "id": "tier-d", "label": "D", "color": "#3db4ff", "items": [] }
+    {
+      "id": "tier-s",
+      "label": "S",
+      "color": "#ff3d81",
+      "items": [
+        {
+          "id": "iw0zj63l",
+          "text": "The Lord of the Rings",
+          "image": "https://m.media-amazon.com/images/M/MV5BNzIxMDQ2YTctNDY4MC00ZTRhLTk4ODQtMTVlOWY4NTdiYmMwXkEyXkFqcGc@._V1_.jpg",
+          "imdb": "tt0120737",
+          "ref": "the-lord-of-the-rings"
+        },
+        {
+          "id": "ebjcdxjs",
+          "text": "Gattaca",
+          "image": "https://m.media-amazon.com/images/M/MV5BZjQxNTc3YzQtZDA5ZC00MmM5LWE3NGYtMGE0Yjk3MDYwODVlXkEyXkFqcGc@._V1_.jpg",
+          "imdb": "tt0119177"
+        },
+        {
+          "id": "irbxhh01",
+          "text": "Forest Gump",
+          "image": "https://m.media-amazon.com/images/M/MV5BNDYwNzVjMTItZmU5YS00YjQ5LTljYjgtMjY2NDVmYWMyNWFmXkEyXkFqcGc@._V1_.jpg",
+          "imdb": "tt0109830"
+        }
+      ]
+    },
+    {
+      "id": "tier-a",
+      "label": "A",
+      "color": "#ff8a3d",
+      "items": [
+        {
+          "id": "qtdion3w",
+          "text": "Star Wars",
+          "image": "https://m.media-amazon.com/images/M/MV5BOGUwMDk0Y2MtNjBlNi00NmRiLTk2MWYtMGMyMDlhYmI4ZDBjXkEyXkFqcGc@._V1_.jpg",
+          "imdb": "tt0076759",
+          "ref": "star-wars"
+        },
+        {
+          "id": "kbipx7jr",
+          "text": "The Matrix",
+          "image": "https://m.media-amazon.com/images/M/MV5BN2NmN2VhMTQtMDNiOS00NDlhLTliMjgtODE2ZTY0ODQyNDRhXkEyXkFqcGc@._V1_.jpg",
+          "imdb": "tt0133093",
+          "ref": "the-matrix"
+        },
+        {
+          "id": "mj73i2mt",
+          "text": "Harry Potter",
+          "image": "https://m.media-amazon.com/images/M/MV5BNTU1MzgyMDMtMzBlZS00YzczLThmYWEtMjU3YmFlOWEyMjE1XkEyXkFqcGc@._V1_.jpg",
+          "imdb": "tt0241527",
+          "ref": "harry-potter"
+        }
+      ]
+    },
+    {
+      "id": "tier-b",
+      "label": "B",
+      "color": "#ffd23d",
+      "items": [
+        {
+          "id": "zjn3owpq",
+          "text": "Jurassic Park",
+          "image": "https://m.media-amazon.com/images/M/MV5BMjM2MDgxMDg0Nl5BMl5BanBnXkFtZTgwNTM2OTM5NDE@._V1_.jpg",
+          "imdb": "tt0107290",
+          "ref": "jurassic-park"
+        }
+      ]
+    },
+    {
+      "id": "tier-c",
+      "label": "C",
+      "color": "#2fe39a",
+      "items": []
+    },
+    {
+      "id": "tier-d",
+      "label": "D",
+      "color": "#3db4ff",
+      "items": []
+    }
   ],
   "pool": [],
   "watch": [],
